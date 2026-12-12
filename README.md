@@ -116,7 +116,7 @@ Add the following JSON configuration to your client's settings (e.g., `claude_de
 
 
 ### Option 2: Network Server (Streamable HTTP)
-*Use this option if you want to host the server yourself (e.g., in a separate terminal, a Docker container, or a remote cloud server) and point clients to its URL.*
+*Use this option if you want to host the server yourself (in a separate terminal, a Docker container, or on another machine) and point clients to its URL. This is the best fit for sharing one server across your network; see [Connecting Clients](#connecting-clients) for per-client setup.*
 
 **Important:** You **must** define a `PORT` in your `.env` file (e.g., `PORT=3000`).
 
@@ -157,7 +157,146 @@ In LM Studio (or any other MCP client), edit your `mcp.json` / `mcp_config.json`
 }
 ```
 
-### Available Tools
+## Connecting Clients
+
+These examples assume the server runs in **HTTP mode** on another machine on your network. Replace `192.168.1.10:3031` with your server's IP and `PORT`. You can confirm the server is up by opening `http://192.168.1.10:3031/status` in a browser.
+
+The endpoint is always `http://<server-ip>:<PORT>/mcp`, uses Streamable HTTP and has no authentication.
+
+> Client config formats change often. These were checked against each client's docs in December 2026; if one stops working, check that client's current MCP documentation.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http --scope user vertex-search http://192.168.1.10:3031/mcp
+```
+
+`--scope user` makes it available in every project; leave it out to add it to the current project only. Check it with `claude mcp list`.
+
+### Claude Desktop
+
+Claude Desktop's **Settings → Connectors** only accepts public HTTPS URLs, so for a LAN server use the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge (needs Node.js on the client machine). Add this to `claude_desktop_config.json` and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "vertex-search": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://192.168.1.10:3031/mcp", "--allow-http"]
+    }
+  }
+}
+```
+
+`--allow-http` is needed because the URL is plain `http://` on a non-localhost address.
+
+### OpenAI Codex CLI
+
+```bash
+codex mcp add vertex-search --url http://192.168.1.10:3031/mcp
+```
+
+Or add it to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.vertex-search]
+url = "http://192.168.1.10:3031/mcp"
+```
+
+### OpenCode
+
+```bash
+opencode mcp add vertex-search --url http://192.168.1.10:3031/mcp --global
+```
+
+Or add it to your `opencode.jsonc` (project) or global OpenCode config. Remote servers try OAuth by default, so turn it off for this server:
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "vertex-search": {
+        "type": "remote",
+        "url": "http://192.168.1.10:3031/mcp",
+        "oauth": false
+      }
+    }
+  }
+}
+```
+
+### Gemini CLI
+
+Add to `~/.gemini/settings.json` (all projects) or `.gemini/settings.json` (current project). Use `httpUrl`, not `url`: in Gemini CLI, `url` means the older SSE transport.
+
+```json
+{
+  "mcpServers": {
+    "vertex-search": {
+      "httpUrl": "http://192.168.1.10:3031/mcp",
+      "timeout": 180000
+    }
+  }
+}
+```
+
+The `timeout` (ms) is raised because grounded searches with high thinking can take 15–60 seconds.
+
+### Cursor
+
+Add to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (current project):
+
+```json
+{
+  "mcpServers": {
+    "vertex-search": {
+      "url": "http://192.168.1.10:3031/mcp"
+    }
+  }
+}
+```
+
+### VS Code (GitHub Copilot agent mode)
+
+Add to `.vscode/mcp.json` in your workspace (note the top-level key is `servers`, not `mcpServers`):
+
+```json
+{
+  "servers": {
+    "vertex-search": {
+      "type": "http",
+      "url": "http://192.168.1.10:3031/mcp"
+    }
+  }
+}
+```
+
+### LM Studio
+
+Edit `mcp.json` (Program tab → Install → Edit mcp.json):
+
+```json
+{
+  "mcpServers": {
+    "vertex-search": {
+      "url": "http://192.168.1.10:3031/mcp"
+    }
+  }
+}
+```
+
+### Other clients
+
+Any client that supports Streamable HTTP can connect to `http://<server-ip>:<PORT>/mcp`. Clients that only launch local commands can use the `mcp-remote` bridge shown for Claude Desktop, or run the server in stdio mode on the same machine (Option 1).
+
+### Troubleshooting
+
+- **Connection refused / timeout:** check the server is running (`/health` should return `{"status":"ok"}`) and that the port is open in the server's firewall.
+- **Tool calls time out:** searches can take up to a minute; raise the client's MCP tool timeout if it has one.
+- **Errors after the server restarts:** the server answers stale sessions with `404`, so most clients reconnect on their own; if one doesn't, restart or reload that client.
+- **Requests not showing up:** every call appears on the `/status` page, which makes it easy to tell whether a client is reaching the server at all.
+
+## Available Tools
 
 When running, the server exposes exactly one tool to the connected MCP client:
 
