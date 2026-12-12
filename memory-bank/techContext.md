@@ -2,10 +2,10 @@
 
 ## Technologies Used
 *   **Language**: **TypeScript** (v5.8) for type-safe development.
-*   **Runtime**: **Node.js** (v22+) for execution.
-*   **MCP SDK**: **modelcontextprotocol/sdk** (v1.26.0) for server implementation.
-*   **AI SDK**: **@google/genai** (v1.41.0) and **google-auth-library** (v10.5.0) for Vertex AI access.
-*   **Validation**: **zod** for schema validation.
+*   **Runtime**: **Node.js** (v20+, Docker image uses v24) for execution.
+*   **MCP SDK**: **modelcontextprotocol/sdk** (v1.32) for server implementation.
+*   **AI SDK**: **@google/genai** (v3.x, which pulls in google-auth-library) for Vertex AI access.
+*   **Validation**: **zod** (v4) for schema validation.
 *   **Configuration**: **dotenv** for environment variables.
 
 ## Development Setup

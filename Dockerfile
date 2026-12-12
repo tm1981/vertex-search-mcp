@@ -1,5 +1,5 @@
 # Build stage
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /usr/src/app
 
@@ -11,7 +11,7 @@ RUN npm ci
 RUN npm run build
 
 # Production stage
-FROM node:22-alpine
+FROM node:24-alpine
 
 WORKDIR /usr/src/app
 
@@ -20,7 +20,7 @@ ENV NODE_ENV=production
 
 # Copy only production dependencies and built files from builder
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /usr/src/app/dist ./dist
 

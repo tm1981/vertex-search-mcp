@@ -4,5 +4,11 @@ node_modules/
 dist/
 logs/
 gac/
+memory-bank/
 .env
-*.json # Excludes local service account keys ending in .json
+# Exclude any JSON (e.g. service account keys) except what the build needs.
+# Note: .dockerignore does not support inline comments.
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json

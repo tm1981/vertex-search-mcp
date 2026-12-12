@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { performSearch } from "../ai/vertex.js";
+import { performSearch, formatResult } from "../ai/vertex.js";
 
 /**
  * Registers the vertex_search tool with the provided MCP server instance.
@@ -14,7 +14,7 @@ export function registerSearchTool(server: McpServer) {
     {
       description:
         "Search the web using Google Vertex AI (Gemini) with Google Search grounding. " +
-        "Returns an AI-synthesized answer with inline citations.",
+        "Returns an AI-synthesized answer with inline citations, followed by a list of grounding sources.",
       inputSchema: {
         query: z
           .string()
@@ -36,7 +36,7 @@ export function registerSearchTool(server: McpServer) {
     },
     async ({ query, site_filter, time_range }) => {
       const requestId = randomUUID();
-      return await performSearch({ query, site_filter, time_range }, requestId);
+      return formatResult(await performSearch({ query, site_filter, time_range }, requestId));
     }
   );
 }

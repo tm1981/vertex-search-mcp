@@ -47,8 +47,15 @@ Centralized environment loader and validator.
 
 ### `src/utils/logger.ts`
 Centralized Winston logger instance.
-*   *(No Functions)*: Configures and exports a highly-structured `winston` logger. Emits persistent rotated `.json` log lines using `winston-daily-rotate-file` in the project root, while simultaneously streaming structured logs to standard error (`stderr`) via a `Console` transport so the terminal receives live observational data without destroying MCP's exclusive hold on standard output pipeline (`stdout`).
+*   *(No Functions)*: Configures and exports a highly-structured `winston` logger. Emits persistent rotated `.json` log lines using `winston-daily-rotate-file` in the `logs/` directory, while simultaneously streaming structured logs to standard error (`stderr`) via a `Console` transport so the terminal receives live observational data without destroying MCP's exclusive hold on standard output pipeline (`stdout`).
 
 ### `src/ai/vertex.ts`
 Core Gemini integration encapsulating all AI state and search execution pipelines.
-*   `performSearch(options: SearchOptions, requestId: string)`: Constructs the AI prompt by dynamically appending the `site_filter` and `time_range` options if provided. Submits the prompt sequence with the Google Search `tools` attached via streaming `chat.sendMessageStream`. It implements exponential backoff to recover from rate limits (`429`) or momentary GCP outages (`503`). Collects the fully streamed chunks and intercepts safety filter triggers or hard faults, deliberately re-throwing native `McpError`s constructed with `ErrorCode.InvalidRequest` and `ErrorCode.InternalError` so any connected clients accurately interpret the crash behavior.
+*   `performSearch(options, requestId)`: Checks the response cache first. Otherwise appends `site_filter`/`time_range` to the prompt and calls the stateless `ai.models.generateContentStream` with Google Search grounding and a `REQUEST_TIMEOUT_MS` abort signal. Retries with exponential backoff on 429/5xx/timeouts. While streaming it collects the text, `usageMetadata` (tokens -> estimated cost) and `groundingMetadata` (sources, Gemini's search queries). Every outcome is recorded in the stats store. It returns a structured `SearchResult` and throws `McpError` (`InvalidRequest` for safety blocks, `InternalError` otherwise).
+*   `formatResult(result)`: Turns a `SearchResult` into MCP tool content: the answer followed by a numbered `Sources:` list.
+
+### `src/utils/stats.ts`
+In-memory observability state: a ring buffer of recent `RequestRecord`s (`STATS_HISTORY_SIZE`), `getSummary()` aggregates (today/all: requests, cache hits, errors, latency avg/p95, tokens, cost), `estimateCost()` from `PRICE_*` env, and the short-TTL response cache (`CACHE_TTL_MS`, max 500 entries, key = normalized query + filters).
+
+### `src/web/status.ts`
+`registerStatusRoutes(app, getSessions)`: HTTP-mode-only `/status` dashboard (self-contained HTML/JS, all dynamic text HTML-escaped) plus `/api/status`, `/api/test` and `/api/cache/clear`.

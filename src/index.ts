@@ -8,6 +8,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js
 import { config } from "./config/env.js";
 import { logger } from "./utils/logger.js";
 import { registerSearchTool } from "./tools/search.js";
+import { registerStatusRoutes } from "./web/status.js";
 
 // Ensure required config handles are loaded (which env.ts already enforces)
 if (!config.projectId) {
@@ -18,7 +19,7 @@ if (!config.projectId) {
 function getServer() {
   const server = new McpServer({
     name: "vertex-search",
-    version: "1.0.0",
+    version: "1.2.0",
   });
 
   // Register tools
@@ -28,6 +29,8 @@ function getServer() {
 
 // Global server for stdio mode that requires it as a singleton
 let stdioServer: McpServer | null = null;
+// Active HTTP session transports, closed on shutdown
+let httpTransports: Map<string, StreamableHTTPServerTransport> | null = null;
 
 async function main() {
   if (config.port) {
@@ -37,6 +40,22 @@ async function main() {
 
     // Store active sessions mapping sessionId to transport
     const transports = new Map<string, StreamableHTTPServerTransport>();
+    httpTransports = transports;
+    const lastSeen = new Map<string, number>();
+
+    // Reap sessions whose clients vanished without sending DELETE (otherwise they leak forever)
+    const reaper = setInterval(() => {
+      const cutoff = Date.now() - config.sessionIdleTimeoutMs;
+      for (const [sid, seen] of lastSeen) {
+        if (seen < cutoff) {
+          logger.info(`Closing idle session ${sid}`);
+          lastSeen.delete(sid);
+          transports.get(sid)?.close().catch(() => {});
+          transports.delete(sid);
+        }
+      }
+    }, 60_000);
+    reaper.unref();
 
     app.all("/mcp", async (req, res) => {
       try {
@@ -46,20 +65,32 @@ async function main() {
         if (sessionId && transports.has(sessionId)) {
           // 1. Existing Session (GET, POST, DELETE)
           transport = transports.get(sessionId)!;
+          lastSeen.set(sessionId, Date.now());
+        } else if (sessionId) {
+          // Unknown/expired session (e.g. after a server restart). Spec requires 404 so the
+          // client knows to re-initialize; a 400 leaves many clients stuck.
+          res.status(404).json({
+            jsonrpc: "2.0",
+            error: { code: -32001, message: "Session not found" },
+            id: null,
+          });
+          return;
         } else if (!sessionId && req.method === "POST") {
           // 2. New Session Initialization (POST without session ID)
           transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => randomUUID(),
             onsessioninitialized: (sid) => {
-              logger.info(`StreamableHTTP session initialized with ID: \${sid}`);
+              logger.info(`StreamableHTTP session initialized with ID: ${sid}`);
               transports.set(sid, transport);
+              lastSeen.set(sid, Date.now());
             }
           });
 
           transport.onclose = () => {
             if (transport.sessionId) {
-              logger.info(`Transport closed for session \${transport.sessionId}`);
+              logger.info(`Transport closed for session ${transport.sessionId}`);
               transports.delete(transport.sessionId);
+              lastSeen.delete(transport.sessionId);
             }
           };
 
@@ -91,14 +122,24 @@ async function main() {
       }
     });
 
+    // Status dashboard + JSON API
+    registerStatusRoutes(app, () =>
+      [...lastSeen].map(([id, seen]) => ({ id, lastSeen: seen }))
+    );
+
     // Health check for load balancers / container orchestrators
     app.get("/health", (_req, res) => {
       res.json({ status: "ok" });
     });
 
-    app.listen(config.port, () => {
-      console.error(`vertex-search MCP server running at http://localhost:${config.port}/mcp`);
+    const httpServer = app.listen(config.port, () => {
+      console.error(`vertex-search MCP server running at http://0.0.0.0:${config.port}/mcp`);
+      console.error(`Status dashboard: http://0.0.0.0:${config.port}/status`);
       logger.info(`Vertex Search MCP server listening on port ${config.port}`);
+    });
+    httpServer.on("error", (err) => {
+      logger.error(`HTTP server error: ${err.message}`);
+      process.exit(1);
     });
   } else {
     // stdio mode: single transport managed by the AI client
@@ -115,6 +156,9 @@ async function shutdown() {
   logger.info("Shutting down...");
   if (stdioServer) {
     await stdioServer.close();
+  }
+  if (httpTransports) {
+    await Promise.allSettled([...httpTransports.values()].map((t) => t.close()));
   }
   process.exit(0);
 }
